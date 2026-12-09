@@ -18,7 +18,10 @@ metadata:
   homepage: https://github.com/kaixin88/kaoyan-radar
 ---
 
-# 考研资料
+> **运行位置**：下面所有命令都在本技能目录下执行（即 `SKILL.md` 所在目录）。
+> 脚本只用 Python 标准库，不需要装任何依赖；客户端把命令放在别的目录跑时，先 `cd` 到技能目录再执行。
+
+# 考研资料搜索
 
 三件事：**听懂要哪一科哪一年 → 分形态搜 → 只留对的那几条**。
 抓取、去重、验链由脚本做；"这条到底是不是他要的那一版"由你来判。
@@ -355,3 +358,7 @@ $a -eq $b
 
 这个技能**只改判断层**（`SKILL.md` + `references/keywords.md`），不碰采集层。
 加源、加验链平台、调排序都去 pan-radar 做，这里只同步。
+
+**装到不同客户端要注意路径写法**：WorkBuddy 会把 `{baseDir}` 替换成技能目录，所以这里的命令用了
+`{baseDir}/scripts/xxx.py`；豆包、Claude Code 一类客户端不做这个替换，装过去时把命令里的
+`{baseDir}/` 去掉、先 `cd` 到技能目录即可（已装的 `~/Doubao/skills/kaoyan-radar` 就是这么装的）。
