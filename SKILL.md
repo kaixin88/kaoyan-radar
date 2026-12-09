@@ -248,8 +248,8 @@ python {baseDir}/scripts/radar.py search "考研英语" "作文模板" --kind �
 | 层 | 做什么 | 谁做 |
 |---|---|---|
 | **L1 体检** | 页数、纸型（A4/A3/8K）、文字版还是扫描件、缩到 A4 损失多少、要几张纸、答案在哪、有没有疑似水印 | 本地跑 `scripts/print_prep.py`（只读，不改文件） |
-| **L2 去水印** | 贴边的页脚/页边水印：直接裁掉；跨页重复的文字水印：定位并报出来 | `print_prep.py --watermark` / `--strip-footer`；压正文的擦除交给 pdf 技能 |
-| **L3 排版** | 统一成 A4、抽答案页单独成册、两页拼一张、加页码、裁白边 | 交给 pdf 技能做 |
+| **L2 去水印** | 贴边的页脚/页边水印：直接裁掉；跨页重复的文字水印：定位并报出来 | 本技能自带的 `print_prep.py --watermark` / `--strip-footer`；压正文的擦除要另用 PDF 工具，本技能只定位 |
+| **L3 排版** | 统一成 A4、抽答案页单独成册、两页拼一张、加页码、裁白边 | 先用客户端自带的 PDF 能力或你手边的 PDF 工具；两样都没有就只给建议，不改文件 |
 | **L4 不做** | 破解付费内容、OCR 重排整本、去图片水印 | 直接说不做 |
 
 ```bash
@@ -287,7 +287,7 @@ python {baseDir}/scripts/print_prep.py "某套卷子.pdf" --strip-footer 10
 | 类型 | 长什么样 | 怎么做 | 安全度 |
 |---|---|---|---|
 | **贴边水印** | 页脚一行小字（"XX文库 www.xxx.com"）、页边编号 | `--strip-footer 10` 裁底边 | 高（不动正文） |
-| **跨页重复文字** | "内部资料 禁止外传"斜着压在页面中部 | `--watermark` 定位 → 文字层交 pdf 技能删对象 | 中（删错会缺字） |
+| **跨页重复文字** | "内部资料 禁止外传"斜着压在页面中部 | `--watermark` 定位 → 删文字对象要另用 PDF 工具（本技能只定位、不擦） | 中（删错会缺字） |
 | **图片水印 / 扫描章** | 半透明图片、扫描件上盖的章 | 不做 | — |
 
 裁底边的做法是只改 `MediaBox` 的上界数字、并保持字符数完全一致，所以**一个字节都不移动、xref 不会失效**。
@@ -310,9 +310,8 @@ python {baseDir}/scripts/print_prep.py "某套卷子.pdf" --strip-footer 10    #
 要"自动下载然后处理"，前提是通道和授权都到位：
 
 - **必须先确认授权**：这份内容是不是他自己的、或已获授权（公开许可也算）。没确认不下载、不转存。
-  转存照样走 pan-radar 的 `transfer` 确认门（不带 `--yes` 只打印核对单）。
-- **通道**：本机装了 `bdpan` / `aliyunpan` 才能自动下百度、阿里；夸克要走 `quark-drive` 技能的
-  `quark_api`。**两条都没有就直说**，给链接 + 手动步骤（点开 → 保存到我的网盘 → 下载）。
+- **通道**：本技能**不带下载器**。本机若已登录百度 / 阿里网盘的命令行工具，可以直接下；
+  夸克的下载要走客户端。两样都没有就直说，给链接 + 手动步骤（点开 → 保存到我的网盘 → 下载）。
 - **转存成功 ≠ 下载完成**。夸克网页端能转存，但原文件下载常要客户端或会员；
   没真正落地就别说"已经下好了"，说"已转存到你的网盘，下载还需要你在客户端点一下"。
 
@@ -332,33 +331,23 @@ python {baseDir}/scripts/print_prep.py "某套卷子.pdf" --strip-footer 10    #
 
 ## 九、维护
 
-**`scripts/radar.py` 是同步产物，不要在这里编辑。** 它是
-`~/.workbuddy/skills/pan-radar/scripts/radar.py` 的副本（同步自 pan-radar 1.1.7 那一版），
-改这里会在下次同步时被覆盖。
+这个技能**只做判断层**，三层东西的边界分清楚：
 
-**`scripts/print_prep.py` 是本技能自己的，可以直接改**（只读分析 PDF，零依赖，不参与同步）。
+| 文件 | 定位 | 怎么改 |
+|---|---|---|
+| `SKILL.md` + `references/` | 判断层：什么时候用、怎么拆坐标、怎么筛、怎么输出 | 直接改，改完即生效 |
+| `scripts/print_prep.py` | 打印分析器（页数 / 纸型 / 水印定位 / 裁边） | 本技能自有，可直接改；只读分析，不联网 |
+| `scripts/radar.py` | 检索器：多源取数、去重、验链、JSON | **整体替换，不要局部改** |
 
-要改检索 / 验链 / 排序逻辑：改 pan-radar 的源，然后同步过来——
-
-```powershell
-Copy-Item "$env:USERPROFILE\.workbuddy\skills\pan-radar\scripts\radar.py" `
-          "$env:USERPROFILE\.workbuddy\skills\kaoyan-radar\scripts\radar.py" -Force
-```
-
-同步后核对两边哈希是否一致（不一致说明同步漏了）：
+改检索逻辑就换整个 `radar.py`，替换前后比对哈希：
 
 ```powershell
-$a=(Get-FileHash "$env:USERPROFILE\.workbuddy\skills\pan-radar\scripts\radar.py" -Algorithm SHA256).Hash
-$b=(Get-FileHash "$env:USERPROFILE\.workbuddy\skills\kaoyan-radar\scripts\radar.py" -Algorithm SHA256).Hash
-$a -eq $b
+(Get-FileHash scripts\radar.py -Algorithm SHA256).Hash
 ```
 
-**别用 `radar.py --version` 判断版本**：脚本内部 `VERSION` 常量停在 `0.6.0`，与技能版本号不同步，
-这是 pan-radar 的历史遗留，不代表这份副本是旧的。
-
-这个技能**只改判断层**（`SKILL.md` + `references/keywords.md`），不碰采集层。
-加源、加验链平台、调排序都去 pan-radar 做，这里只同步。
+**别用 `radar.py --version` 判断新旧**：脚本内部 `VERSION` 常量停在 `0.6.0`，与技能版本号不同步，
+打印出来的数字不代表这份副本是旧的。
 
 **装到不同客户端要注意路径写法**：WorkBuddy 会把 `{baseDir}` 替换成技能目录，所以这里的命令用了
 `{baseDir}/scripts/xxx.py`；豆包、Claude Code 一类客户端不做这个替换，装过去时把命令里的
-`{baseDir}/` 去掉、先 `cd` 到技能目录即可（已装的 `~/Doubao/skills/kaoyan-radar` 就是这么装的）。
+`{baseDir}` 前缀去掉、先 `cd` 到技能目录即可（已装的 `~/Doubao/skills/kaoyan-radar` 就是这么装的）。
