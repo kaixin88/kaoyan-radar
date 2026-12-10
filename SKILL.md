@@ -14,7 +14,7 @@ license: MIT
 allowed-tools: "read, exec"
 metadata:
   display_name: 考研资料搜索
-  version: 1.0.3
+  version: 1.0.4
   homepage: https://github.com/kaixin88/kaoyan-radar
 ---
 
@@ -347,6 +347,12 @@ python {baseDir}/scripts/print_prep.py "某套卷子.pdf" --strip-footer 10    #
 
 **别用 `radar.py --version` 判断新旧**：脚本内部 `VERSION` 常量停在 `0.6.0`，与技能版本号不同步，
 打印出来的数字不代表这份副本是旧的。
+
+**检索端点是跟着服务端走的，别把它写死。** 2026-12-10 宝库把 `/api/search` 退役了（返回
+`API_MOVED`），改走 `/v2/search`。现在 `radar.py` 启动时读 `https://api.baoku.us.ci/capabilities.json`
+里的 `endpoints.search.path`，结果缓存 6 小时在 `~/.cache/pan-radar/baoku-caps.json`，所以一次搜索
+仍然只发 1 个请求；真遇到端点再变，会命中 `API_MOVED` 后自动重新探测一次，不会整个源判死。
+`capabilities.json` 里还写了 `page_size_static_max`（当前 22），服务端调这个值时优先信它。
 
 **装到不同客户端要注意路径写法**：WorkBuddy 会把 `{baseDir}` 替换成技能目录，所以这里的命令用了
 `{baseDir}/scripts/xxx.py`；豆包、Claude Code 一类客户端不做这个替换，装过去时把命令里的

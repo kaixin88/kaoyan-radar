@@ -40,6 +40,10 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+# 最近一次 HTTP 响应的头（小写键）。用于在不改 _http 返回值签名的前提下旁路读取
+# Retry-After 等头信息。多线程下是「最后一次写入生效」，只影响退避时长，不影响正确性。
+_LAST_HEADERS = {}
+
 VERSION = "0.6.0"
 # 缓存结构版本：解析逻辑一改就 bump，避免读到旧结构的缓存
 CACHE_SCHEMA = "v4"
@@ -333,6 +337,11 @@ def _http(url, method="GET", payload=None, timeout=DEFAULT_TIMEOUT, headers=None
     req = urllib.request.Request(url, data=data, headers=h, method=method)
 
     def _read(resp):
+        global _LAST_HEADERS
+        try:
+            _LAST_HEADERS = {k.lower(): v for k, v in resp.headers.items()}
+        except Exception:
+            _LAST_HEADERS = {}
         raw = resp.read()
         if (resp.headers.get("Content-Encoding") or "").lower() == "gzip":
             try:
@@ -909,6 +918,64 @@ def _search_pansou(kw, timeout, cloud_types=None):
 
 # ───────────────────────── 适配器：宝库搜索（好搜新 API） ─────────────────────────
 
+# baoku 服务端静态索引硬上限 22 条：page_size > 22 会落回 D1 全表扫描（慢 20 倍、烧额度）
+BAOKU_PAGE_SIZE = 22
+# 每次查询最多翻几页。1 页 = 1 个请求；实测 2 页拿不到更多可用结果
+BAOKU_MAX_PAGES = 1
+
+# 2026-12-10 起 /api/search 退役（返回 ok:false / API_MOVED），检索改走 /v2/search。
+# 路径不写死：读 /capabilities.json 的 endpoints.search.path，本地缓存 6 小时，
+# 一次 CLI 运行只多一次探测，之后直接读缓存文件。
+BAOKU_CAPS_TTL = 6 * 3600
+_BAOKU_PATH = None
+
+
+def _baoku_probe(base, timeout):
+    """读 /capabilities.json，返回 {path, static_max, ts}；失败返回 None。"""
+    try:
+        st, txt = _http(base + "/capabilities.json", timeout=min(timeout, 10))
+        if st == 200:
+            d = _json(txt)
+            ep = ((d.get("endpoints") or {}).get("search") or {})
+            path = str(ep.get("path") or "").strip()
+            if path.startswith("/"):
+                return {"path": path,
+                        "static_max": int(ep.get("page_size_static_max") or 0) or None,
+                        "ts": time.time()}
+    except Exception:
+        pass
+    return None
+
+
+def _baoku_search_path(base, timeout, use_cache=True):
+    """解析并缓存检索路径；探测失败时退回配置里的旧路径，保证不会因为探测而搜不了。"""
+    global _BAOKU_PATH
+    if _BAOKU_PATH:
+        return _BAOKU_PATH
+    cache = os.path.join(CACHE_DIR, "baoku-caps.json")
+    if use_cache:
+        try:
+            d = _json(open(cache, encoding="utf-8").read())
+            if time.time() - float(d.get("ts") or 0) < BAOKU_CAPS_TTL \
+                    and str(d.get("path") or "").startswith("/"):
+                _BAOKU_PATH = d["path"]
+                return _BAOKU_PATH
+        except Exception:
+            pass
+    d = _baoku_probe(base, timeout)
+    if d:
+        _BAOKU_PATH = d["path"]
+        try:
+            os.makedirs(CACHE_DIR, exist_ok=True)
+            with open(cache, "w", encoding="utf-8") as f:
+                f.write(json.dumps(d, ensure_ascii=False))
+        except Exception:
+            pass
+    else:
+        _BAOKU_PATH = SOURCES["baoku"]["api_path"]
+    return _BAOKU_PATH
+
+
 def _search_baoku(kw, timeout, cats=None, limit=50, sort="relevance"):
     """宝库检索入口：整串无命中时自动退化为「最长单词」重搜一次，再用原词本地复核。
 
@@ -932,29 +999,51 @@ def _search_baoku(kw, timeout, cats=None, limit=50, sort="relevance"):
 
 
 def _baoku_fetch(q, match_kw, timeout, cats=None, limit=50, sort="relevance"):
-    """GET /api/search?q=&with_links=1，links[] 里直接给 platform/url/pwd。
+    """GET {capabilities 里的检索路径}?q=&with_links=1，links[] 里直接给 platform/url/pwd。
 
     - 中文是 bigram 倒排，「流浪地球」会命中「共生地球」，所以必须本地再按标题过滤。
     - 匿名限流 60 次/分钟；5 分钟结果缓存，不要加随机参数绕过。
+    - 端点退役时（API_MOVED / 404）自动重新探测一次再重试，不把整个源判死。
     """
+    global _BAOKU_PATH
     s = SOURCES["baoku"]
     base = s["endpoints"][0]
     out, errors, total = [], [], 0
     page = 1
-    while len(out) < limit and page * 50 <= 500:
-        params = {"q": q, "page": page, "page_size": 50, "with_links": 1, "sort": sort}
+    rate_attempts = 0
+    moved = 0
+    path = _baoku_search_path(base, timeout)
+    while len(out) < limit and page <= BAOKU_MAX_PAGES:
+        params = {"q": q, "page": page, "page_size": BAOKU_PAGE_SIZE, "with_links": 1, "sort": sort}
         if cats:
             params["category"] = cats[0]           # 接口只支持单个分类
         qs = urllib.parse.urlencode(params)
-        st, txt = _http(f"{base}{s['api_path']}?{qs}", timeout=timeout)
+        st, txt = _http(f"{base}{path}?{qs}", timeout=timeout)
         if st == 429:
-            ra = "未知"
-            raise RuntimeError(f"触发限流 429（匿名 60 次/分钟），稍后重试")
+            if rate_attempts < 2:
+                rate_attempts += 1
+                try:
+                    wait = float((_LAST_HEADERS or {}).get("retry-after") or 2.0)
+                except (TypeError, ValueError):
+                    wait = 2.0
+                time.sleep(min(wait, 5.0))
+                continue
+            raise RuntimeError("触发限流 429（匿名 60 次/分钟），已重试 2 次仍失败")
+        if st == 404 and moved < 1:
+            moved += 1
+            _BAOKU_PATH = None
+            path = _baoku_search_path(base, timeout, use_cache=False)
+            continue
         if st != 200:
             raise RuntimeError(f"HTTP {st}")
         d = _json(txt)
         if not d.get("ok"):
             err = d.get("error") or {}
+            if (err.get("code") or "") == "API_MOVED" and moved < 1:
+                moved += 1
+                _BAOKU_PATH = None
+                path = _baoku_search_path(base, timeout, use_cache=False)
+                continue
             raise RuntimeError(f"{err.get('code') or 'ERROR'}: {err.get('message') or ''}".strip())
         total = d.get("total") or 0
         items = d.get("items") or []
@@ -1007,7 +1096,7 @@ def _baoku_fetch(q, match_kw, timeout, cats=None, limit=50, sort="relevance"):
                 pans=sorted({c["pan"] for c in cand}, key=lambda p: -PAN_RANK.get(p, 0)),
                 alt_urls=[c["url"] for c in cand[1:]],
             ))
-        if len(items) < 50:
+        if len(items) < BAOKU_PAGE_SIZE:
             break
         page += 1
     return out, {"endpoint": base, "hits": len(out), "total": total, "errors": errors}
@@ -2304,7 +2393,7 @@ def cmd_search(args):
                 if s["adapter"] == "haosou":
                     fut = pool.submit(fn, q, args.timeout, cats_n)
                 elif s["adapter"] == "baoku":
-                    fut = pool.submit(fn, q, args.timeout, cat_names or None, limit * 3)
+                    fut = pool.submit(fn, q, args.timeout, cat_names or None, limit)
                 elif s["adapter"] == "pansou":
                     fut = pool.submit(fn, q, args.timeout, cloud_types)
                 else:
