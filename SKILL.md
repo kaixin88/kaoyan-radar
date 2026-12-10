@@ -14,7 +14,7 @@ license: MIT
 allowed-tools: "read, exec"
 metadata:
   display_name: 考研资料搜索
-  version: 1.0.2
+  version: 1.0.3
   homepage: https://github.com/kaixin88/kaoyan-radar
 ---
 
