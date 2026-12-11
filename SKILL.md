@@ -1,5 +1,7 @@
 ---
 name: kaoyan-radar
+display_name: 考研资料搜索
+display_name_en: Postgraduate Exam Resources
 description: |-
   考研场景专用的资料检索：考研真题、历年真题解析、专业课资料包、考研资料合集、
   名师讲义与手写笔记、思维导图、电子书教材、作文模板、复试资料、择校报考资料。
@@ -10,12 +12,37 @@ description: |-
   去重后逐条筛，只给能打开的几条，并标明哪一科、哪一年、全不全、含不含解析。
   还会顺着"同品类里更完整的那一版"多补一条，并说清差在哪（多几册、带不带答案、几个来源都收了）。
   拿到文件后可以体检打印：页数、纸型、扫描还是文字、缩到 A4 会损失多少、答案在哪一册、要几张纸。
-license: MIT
-allowed-tools: "read, exec"
-metadata:
-  display_name: 考研资料搜索
-  version: 1.0.4
-  homepage: https://github.com/kaixin88/kaoyan-radar
+description_zh: |-
+  考研场景专用的资料检索：考研真题、历年真题解析、专业课资料包、考研资料合集、
+  名师讲义与手写笔记、思维导图、电子书教材、作文模板、复试资料、择校报考资料。
+  覆盖考研英语一 / 英语二、数学一 / 二 / 三、政治，以及 408 计算机、333 教育综合、
+  396 经济类联考、199 管理类联考、法硕、新传、翻硕、西医综合等专业课。
+  按科目、按年份（2027 当届 / 26 / 25 历年）、按形态（真题 / 资料包 / 讲义 / 教材 / 模板）、
+  按老师（徐涛、张宇、唐迟、肖秀荣、李永乐、武忠祥）分别检索，
+  去重后逐条筛，只给能打开的几条，并标明哪一科、哪一年、全不全、含不含解析。
+  还会顺着"同品类里更完整的那一版"多补一条，并说清差在哪（多几册、带不带答案、几个来源都收了）。
+  拿到文件后可以体检打印：页数、纸型、扫描还是文字、缩到 A4 会损失多少、答案在哪一册、要几张纸。
+description_en: |-
+  Resource finder for China's postgraduate entrance exam (kaoyan). Say the subject, the year and
+  the format and you get that one file, not a 200GB dump: past papers with worked solutions,
+  subject packs, lecture handouts, handwritten notes, textbooks, essay templates, retest and
+  school-selection material. Covers English I/II, Maths I/II/III, Politics, plus CS 408, Education
+  333, Economics 396, Management 199, law, journalism, translation and medical tracks. Every hit
+  states its subject, year, completeness and whether solutions are included; one comparable and
+  more complete edition is suggested next to it, with the difference spelled out. Downloads can be
+  inspected before printing: page count, paper size, scan or text, how much A4 shrinking costs you,
+  where the answer key lives.
+examples_zh:
+- "帮我找 2027 考研英语二的历年真题，要带解析的"
+- "政治的押题卷有吗，肖四那种，最新的"
+- "这份专业课资料打出来几页？缩到 A4 会不会看不清"
+examples_en:
+- "Find past papers for the 2027 English II exam, with worked solutions"
+- "Any of the latest politics prediction sets?"
+- "How many pages if I print this pack? Will A4 shrink blur it?"
+version: 1.0.6
+author: kaixin88
+allowed-tools: read, exec
 ---
 
 > **运行位置**：下面所有命令都在本技能目录下执行（即 `SKILL.md` 所在目录）。
@@ -357,3 +384,14 @@ python {baseDir}/scripts/print_prep.py "某套卷子.pdf" --strip-footer 10    #
 **装到不同客户端要注意路径写法**：WorkBuddy 会把 `{baseDir}` 替换成技能目录，所以这里的命令用了
 `{baseDir}/scripts/xxx.py`；豆包、Claude Code 一类客户端不做这个替换，装过去时把命令里的
 `{baseDir}` 前缀去掉、先 `cd` 到技能目录即可（已装的 `~/Doubao/skills/kaoyan-radar` 就是这么装的）。
+
+## 静态索引直查（v1.0.5 新增）
+
+宝库搜索默认走**静态索引直查**，不再依赖 Worker API：
+
+- 数据放在 CNB 国内仓库 `kaixinla/baoku-idx`（`/kaixinla/baoku-idx/-/git/raw/main/`），双源竞速（CNB + 线上 Worker），谁快用谁
+- **按需分片**：一次查询只拉 2-8 个倒排桶 + 2-3 个卡片分片，约 60-400KB；不是全量下载
+- 本地缓存 24 小时（~/.cache/baoku-index/），二次查询秒开
+- CNB 不可用时自动回退 `/api/search`，功能不中断
+
+如需强制走旧 API：`export BAOKU_STATIC=0`。
