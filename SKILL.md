@@ -40,7 +40,7 @@ examples_en:
 - "Find past papers for the 2027 English II exam, with worked solutions"
 - "Any of the latest politics prediction sets?"
 - "How many pages if I print this pack? Will A4 shrink blur it?"
-version: 1.0.6
+version: 1.0.7
 author: kaixin88
 allowed-tools: read, exec
 ---
@@ -49,6 +49,9 @@ allowed-tools: read, exec
 > 脚本只用 Python 标准库，不需要装任何依赖；客户端把命令放在别的目录跑时，先 `cd` 到技能目录再执行。
 
 # 考研资料搜索
+
+本技能只做公开分享链接的检索与整理。链接能否打开、内容能否使用，取决于分享者和权利人的授权；
+转存或再分发前请自行确认。
 
 三件事：**听懂要哪一科哪一年 → 分形态搜 → 只留对的那几条**。
 抓取、去重、验链由脚本做；"这条到底是不是他要的那一版"由你来判。
