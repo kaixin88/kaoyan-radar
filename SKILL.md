@@ -40,7 +40,7 @@ examples_en:
 - "Find past papers for the 2027 English II exam, with worked solutions"
 - "Any of the latest politics prediction sets?"
 - "How many pages if I print this pack? Will A4 shrink blur it?"
-version: 1.0.7
+version: 1.0.8
 author: kaixin88
 allowed-tools: read, exec
 ---
